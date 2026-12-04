@@ -1,3 +1,6 @@
+import os
+
+os.environ["HF_HUB_OFFLINE"] = "1"
 import torch
 from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFLoader

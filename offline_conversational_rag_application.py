@@ -1,3 +1,6 @@
+import os
+
+os.environ["HF_HUB_OFFLINE"] = "1"
 import torch
 from langchain_chroma import Chroma
 from langchain_classic.chains import (
@@ -37,7 +40,7 @@ llm = HuggingFacePipeline.from_model_id(
     pipeline_kwargs={
         "max_new_tokens": 700,
         "do_sample": True,
-        "temperature": 0.3,
+        "temperature": 0.1,
         "return_full_text": False,  # return only the answer, not the prompt
     },
 )
@@ -96,12 +99,9 @@ system_prompt = """
 You are an intelligent chatbot. Answer the following question based on provided context only.
 If you don't know the answer, say "I don't know" and do not make up an answer.
 
-{question}
-
-Context:{context}
-
-Answer:
+Context: {context}
 """
+
 # Create a prompt template for the LLM
 prompt = ChatPromptTemplate.from_messages(
     [
@@ -122,6 +122,7 @@ rag_chain = create_retrieval_chain(history_aware_retriever, qa_chain)
 
 # Store the session histories
 store = {}
+
 
 # Get the session history for a specific session_id
 def get_session_history(session_id: str) -> BaseChatMessageHistory:
@@ -147,7 +148,12 @@ def continue_conversation(session_id: str = "001") -> None:
         "Type '/session <id>' to switch sessions, or 'exit'/'quit' to stop."
     )
     while True:
-        user_input = input(f"[{session_id}] You: ").strip()
+
+        try:
+            user_input = input(f"[{session_id}] You: ").strip()
+        except (KeyboardInterrupt, EOFError):
+            break
+
         if not user_input:
             continue
         if user_input.lower() in {"exit", "quit"}:
