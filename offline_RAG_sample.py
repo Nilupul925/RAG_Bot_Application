@@ -1,9 +1,12 @@
 import torch
+from langchain_chroma import Chroma
+from langchain_community.document_loaders import PyPDFLoader
 from langchain_huggingface import (
     ChatHuggingFace,
     HuggingFaceEmbeddings,
     HuggingFacePipeline,
 )
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # Our local LLM model and EMBEDDING model
 LOCAL_MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
@@ -36,3 +39,16 @@ embedding_model = HuggingFaceEmbeddings(
     model_kwargs={"device": DEVICE},
     encode_kwargs={"normalize_embeddings": True},
 )
+
+# Initialize the txt splitter
+text_splitter = RecursiveCharacterTextSplitter(chunk_size=700, chunk_overlap=100)
+
+# Load pdf document
+doc_loader = PyPDFLoader("doc.pdf")
+doc = doc_loader.load()
+
+# Split the doc into chunks
+chunks = text_splitter.split_documents(doc)
+
+# Create a vector store from the doc chunks
+vector_store = Chroma.from_documents(documents=chunks, embedding=embedding_model)
