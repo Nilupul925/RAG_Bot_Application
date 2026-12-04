@@ -138,3 +138,37 @@ conversational_rag_chain = RunnableWithMessageHistory(
     history_messages_key="chat_history",
     output_messages_key="answer",
 )
+
+
+def continue_conversation(session_id: str = "001") -> None:
+    """Run an interactive chat loop with support for switching session IDs."""
+    print(
+        f"Active session: '{session_id}'. "
+        "Type '/session <id>' to switch sessions, or 'exit'/'quit' to stop."
+    )
+    while True:
+        user_input = input(f"[{session_id}] You: ").strip()
+        if not user_input:
+            continue
+        if user_input.lower() in {"exit", "quit"}:
+            break
+        if user_input.lower().startswith("/session"):
+            new_id = user_input[len("/session") :].strip()
+            if not new_id:
+                new_id = input("Enter new session ID: ").strip()
+            if new_id:
+                session_id = new_id
+                print(f"Switched to session: '{session_id}'\n")
+            else:
+                print("Session ID unchanged.\n")
+            continue
+
+        response = conversational_rag_chain.invoke(
+            {"input": user_input},
+            config={"configurable": {"session_id": session_id}},
+        )
+        print(f"Bot: {response['answer']}\n")
+
+
+if __name__ == "__main__":
+    continue_conversation()
