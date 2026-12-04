@@ -71,7 +71,7 @@ chunks = text_splitter.split_documents(doc)
 vector_store = Chroma.from_documents(documents=chunks, embedding=embedding_model)
 
 # Create a retriever from the vector store
-retriever = vector_store.as_retriever()
+retriever = vector_store.as_retriever(search_type="similarity", search_kwargs={"k": 3})
 
 # Setup output parser(String)
 output_parser = StrOutputParser()
