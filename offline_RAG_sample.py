@@ -1,6 +1,7 @@
 import torch
 from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFLoader
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_huggingface import (
     ChatHuggingFace,
     HuggingFaceEmbeddings,
@@ -29,6 +30,20 @@ llm = HuggingFacePipeline.from_model_id(
         "return_full_text": False,  # return only the answer, not the prompt
     },
 )
+
+# Define prompt template
+template = """
+You are an intelligent chatbot. Answer the following question based on provided context only.
+If you don't know the answer, say "I don't know" and do not make up an answer.
+
+{question}
+
+Context:{context}
+
+Answer:
+"""
+
+prompt = ChatPromptTemplate.from_template(template=template)
 
 # Wrap the model pipeline as chat_model
 chat_model = ChatHuggingFace(llm=llm)
