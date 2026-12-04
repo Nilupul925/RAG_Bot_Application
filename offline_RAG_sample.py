@@ -1,7 +1,9 @@
 import torch
 from langchain_chroma import Chroma
 from langchain_community.document_loaders import PyPDFLoader
+from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnablePassthrough
 from langchain_huggingface import (
     ChatHuggingFace,
     HuggingFaceEmbeddings,
@@ -67,3 +69,27 @@ chunks = text_splitter.split_documents(doc)
 
 # Create a vector store from the doc chunks
 vector_store = Chroma.from_documents(documents=chunks, embedding=embedding_model)
+
+# Create a retriever from the vector store
+retriever = vector_store.as_retriever()
+
+# Setup output parser(String)
+output_parser = StrOutputParser()
+# Use an output parser to convert raw, unstructured text from a Large Language Model (LLM) into structured, predictable data
+
+
+# Join only the text of the retrieved chunks (drops Document metadata noise)
+def format_docs(docs):
+    return "\n\n".join(d.page_content for d in docs)
+
+
+# Define the chain
+chain = (
+    {"context": retriever | format_docs, "question": RunnablePassthrough()}
+    | prompt
+    | chat_model
+    | output_parser
+)
+
+response = chain.invoke(input="explain what is the PID mean?")
+print(response)
