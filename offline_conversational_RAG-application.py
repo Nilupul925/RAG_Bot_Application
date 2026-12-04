@@ -1,6 +1,10 @@
 import torch
 from langchain_chroma import Chroma
+from langchain_classic.chains import (
+    create_history_aware_retriever,
+)
 from langchain_community.document_loaders import PyPDFLoader
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_huggingface import (
     ChatHuggingFace,
     HuggingFaceEmbeddings,
@@ -59,4 +63,22 @@ vector_store = Chroma.from_documents(
 
 # A retriever from the vector store
 retriever = vector_store.as_retriever(search_type="similarity", search_kwargs={"k": 3})
- = vector_store.as_retriever(search_type="similarity", search_kwargs={"k": 3})
+
+# History awareness: To maintain the context of the conversation, we can use a history-aware retriever.
+# This allows the model to consider previous interactions when generating responses. We can implement this by using a memory mechanism that stores past queries and responses.
+contextualize_system_prompt = (
+    "Given a chat history and the latest user question which might reference context "
+    "in the chat history, formulate a standalone question which can be understood "
+    "without the chat history. Do NOT answer the question, just reformulate it if "
+    "needed and otherwise return it as is."
+)
+contextualize_prompt = ChatPromptTemplate.from_messages(
+    [
+        ("system", contextualize_system_prompt),
+        MessagesPlaceholder("chat_history"),
+        ("human", "{input}"),
+    ]
+)
+history_aware_retriever = create_history_aware_retriever(
+    chat_model, retriever, contextualize_prompt
+)
