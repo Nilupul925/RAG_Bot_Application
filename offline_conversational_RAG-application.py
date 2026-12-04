@@ -2,9 +2,17 @@ import torch
 from langchain_chroma import Chroma
 from langchain_classic.chains import (
     create_history_aware_retriever,
+    create_retrieval_chain,
 )
+from langchain_classic.chains.combine_documents import create_stuff_documents_chain
 from langchain_community.document_loaders import PyPDFLoader
+from langchain_core.chat_history import (
+    BaseChatMessageHistory,
+    InMemoryChatMessageHistory,
+)
+from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.runnables.history import RunnableWithMessageHistory
 from langchain_huggingface import (
     ChatHuggingFace,
     HuggingFaceEmbeddings,
@@ -101,4 +109,32 @@ prompt = ChatPromptTemplate.from_messages(
         MessagesPlaceholder("chat_history"),
         ("human", "{input}"),
     ]
+)
+
+# Setup output parser(String)
+output_parser = StrOutputParser()
+
+# Create chains using the LLM, history_aware_retriever, prompt template and output parser
+# 1. Create a RetrievalQA chain
+qa_chain = create_stuff_documents_chain(chat_model, prompt, output_parser=output_parser)
+# 2. Create a RAG chain
+rag_chain = create_retrieval_chain(history_aware_retriever, qa_chain)
+
+# Store the session histories
+store = {}
+
+# Get the session history for a specific session_id
+def get_session_history(session_id: str) -> BaseChatMessageHistory:
+    if session_id not in store:
+        store[session_id] = InMemoryChatMessageHistory()
+    return store[session_id]
+
+
+# 3. Conversational RAG chain with session history
+conversational_rag_chain = RunnableWithMessageHistory(
+    rag_chain,
+    get_session_history,
+    input_messages_key="input",
+    history_messages_key="chat_history",
+    output_messages_key="answer",
 )
