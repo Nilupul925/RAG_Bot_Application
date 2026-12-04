@@ -82,3 +82,23 @@ contextualize_prompt = ChatPromptTemplate.from_messages(
 history_aware_retriever = create_history_aware_retriever(
     chat_model, retriever, contextualize_prompt
 )
+
+# System prompt for the LLM
+system_prompt = """
+You are an intelligent chatbot. Answer the following question based on provided context only.
+If you don't know the answer, say "I don't know" and do not make up an answer.
+
+{question}
+
+Context:{context}
+
+Answer:
+"""
+# Create a prompt template for the LLM
+prompt = ChatPromptTemplate.from_messages(
+    [
+        ("system", system_prompt),
+        MessagesPlaceholder("chat_history"),
+        ("human", "{input}"),
+    ]
+)
