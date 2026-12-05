@@ -1,3 +1,6 @@
+import queue
+import threading
+import time
 import tkinter as tk
 from datetime import datetime
 
@@ -21,6 +24,16 @@ sidebar_title_label = tk.Label(
     bg="#111726",
 )
 sidebar_title_label.pack(pady=(20, 10), padx=15, anchor="w")
+
+# Status shower (Ready / Thinking...)
+status_label = tk.Label(
+    sidebar,
+    text="● Ready",
+    font=("Segoe UI", 9, "bold"),
+    fg="#10B981",
+    bg="#111726",
+)
+status_label.pack(pady=(0, 15), padx=15, anchor="w")
 
 # Right side belong to main panel
 main_pane = tk.Frame(root, bg="#0E1320")
@@ -51,9 +64,10 @@ chat_box = tk.Text(
 chat_box.pack(side="left", fill="both", expand=True)
 scrollbar.config(command=chat_box.yview)
 
-# Create tags for both user and bot
+# Create tags for both user, sys and bot
 chat_box.tag_configure("user_tag", foreground="#38BDF8", font=("Segoe UI", 10, "bold"))
 chat_box.tag_configure("bot_tag", foreground="#10B981", font=("Segoe UI", 10, "bold"))
+chat_box.tag_configure("sys_tag", foreground="#F59E0B", font=("Segoe UI", 9, "italic"))
 
 # Input area (Used to send messages)
 input_frame = tk.Frame(main_pane, bg="#111726", pady=10, padx=15)
@@ -69,10 +83,58 @@ user_entry = tk.Entry(
 )
 user_entry.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 10))
 
+# Dummy thread of Queues and Background Worker
+task_queue: queue.Queue[str] = queue.Queue()  # User -> Worker (send the question)
+answer_queue: queue.Queue[str] = queue.Queue()  # Worker -> User (received the answer)
+
+
+def worker_loop() -> None:
+    """An AI Worker that runs continuously on a separate background thread."""
+
+    while True:
+        # waits until a new task arrives in the task_queue.
+        question = task_queue.get()
+
+        # response = rag_chain.invoke({"input": question})
+        time.sleep(3)
+
+        answer = f"(Background Thread answer) : '{question}'"
+
+        # The generated response is added to the `ui_queue` (the `chat_box` itself is not modified directly!).
+        answer_queue.put(answer)
+
+
+# Starting the background thread (since `daemon=True`, the thread also closes when the window is closed)
+worker_thread = threading.Thread(target=worker_loop, daemon=True)
+worker_thread.start()
+
+
+def poll_answer_queue() -> None:
+    """It checks the `answer_queue` every 50ms to see if a response has arrived."""
+
+    try:
+        while True:
+            # If there is an answer, it retrieves it; otherwise, a `queue.Empty` error occurs.
+            answer = answer_queue.get_nowait()
+
+            # The answer is displayed in the chat box, and the 'Send' button is re-enabled.
+            add_message("Bot", answer, "bot_tag")
+            send_btn.configure(state="normal", text="Send", bg="#4F46E5")
+            status_label.configure(text="● Ready", fg="#10B981")
+    except queue.Empty:
+        pass  # If there is a `queue.Empty` error occurs, pass it.
+
+    # call this function again after in 50ms.
+    root.after(50, poll_answer_queue)
+
 
 # Button handlings
 def send_message(_event=None) -> None:
     """work when click the send_btn"""
+
+    # If an answer is already being prepared, it will not be allowed to send another one.
+    if send_btn.cget("state") == "disabled":
+        return
 
     question = user_entry.get().strip()
 
@@ -80,13 +142,14 @@ def send_message(_event=None) -> None:
         return  # btn not work with empty input
 
     user_entry.delete(0, "end")  # Clear the input after btn click
-
-    # 1. Testing user reply
     add_message("You", question, "user_tag")
 
-    # 2. Testing dummy reply
-    dummy_reply = f"Dummy Reply. You ask: '{question}'"
-    add_message("Bot", dummy_reply, "bot_tag")
+    # 1. Set the status to "Thinking..." so the user can see it, and disable the Send button.
+    send_btn.configure(state="disabled", text="Wait...", bg="#334155")
+    status_label.configure(text="● Thinking...", fg="#F59E0B")
+
+    # 2. Instead of calling the AI ​​directly, the question is added to the task_queue.
+    task_queue.put(question)
 
 
 def add_message(sender: str, text: str, tag: str) -> None:
@@ -144,5 +207,8 @@ clear_btn = tk.Button(
 clear_btn.pack(fill="x", padx=15, pady=10)
 
 add_message("Bot", "Welcome message!", "bot_tag")
+
+# Starting the loop that checks the answer_queue
+root.after(50, poll_answer_queue)
 
 root.mainloop()
