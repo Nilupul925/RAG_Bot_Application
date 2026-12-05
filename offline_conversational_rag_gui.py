@@ -50,4 +50,22 @@ chat_box = tk.Text(
 chat_box.pack(side="left", fill="both", expand=True)
 scrollbar.config(command=chat_box.yview)
 
+# Create tags for both user and bot
+chat_box.tag_configure("user_tag", foreground="#38BDF8", font=("Segoe UI", 10, "bold"))
+chat_box.tag_configure("bot_tag", foreground="#10B981", font=("Segoe UI", 10, "bold"))
+
+# Input area (Used to send messages)
+input_frame = tk.Frame(main_pane, bg="#111726", pady=10, padx=15)
+input_frame.pack(fill="x")
+
+user_entry = tk.Entry(
+    input_frame,
+    bg="#172033",
+    fg="#F1F5F9",
+    insertbackground="#22D3EE",  # Cursor color
+    font=("Segoe UI", 11),
+    bd=0,
+)
+user_entry.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 10))
+
 root.mainloop()
