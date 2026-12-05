@@ -179,7 +179,30 @@ def worker_loop() -> None:
                 answer = str(
                     response.get("answer", "An answer could not be found.")
                 ).strip()
-                answer_queue.put(("query_ok", answer))
+
+                # Extracting sources (page numbers and text) from the context
+                sources = []
+                for doc in response.get("context", []) or []:
+                    meta = getattr(doc, "metadata", {}) or {}
+                    # Since the page number starts from 0, we add 1.
+                    raw_page = meta.get("page", 0)
+                    page_num = (
+                        str(int(raw_page) + 1)
+                        if isinstance(raw_page, int)
+                        else str(raw_page)
+                    )
+                    sources.append(
+                        {
+                            "page": page_num,
+                            "source": os.path.basename(
+                                str(meta.get("source", "doc.pdf"))
+                            ),
+                            "content": str(getattr(doc, "page_content", "")).strip(),
+                        }
+                    )
+
+                # The list of sources is being sent to the UI along with the answer.
+                answer_queue.put(("query_ok", answer, sources))
             except Exception:
                 answer_queue.put(("query_err", traceback.format_exc()))
 
@@ -218,8 +241,8 @@ def poll_answer_queue() -> None:
                 )
 
             elif kind == "query_ok":
-                answer = msg[1]
-                add_bubble("RAG-AI", answer, is_user=False)
+                answer, sources = msg[1], msg[2]
+                add_bubble("RAG-AI", answer, is_user=False, sources=sources)
                 send_btn.configure(state="normal", text="Send", bg="#4F46E5")
                 status_label.configure(text="● Ready", fg="#10B981")
 
@@ -238,8 +261,63 @@ def poll_answer_queue() -> None:
     root.after(50, poll_answer_queue)
 
 
+# Popup window for showing the source pages
+def open_sources_modal(sources: list[dict[str, str]]) -> None:
+    """A popup window displaying the retrieved PDF chunks."""
+
+    modal = tk.Toplevel(root)
+    modal.title("Retrieved PDF Sources")
+    modal.geometry("650x480")
+    modal.configure(bg="#0B0F19")
+    apply_dark_title_bar(modal)
+
+    tk.Label(
+        modal,
+        text=f"Excerpts taken from the PDF ({len(sources)} chunks)",
+        font=("Segoe UI", 11, "bold"),
+        fg="#22D3EE",
+        bg="#0B0F19",
+    ).pack(anchor="w", padx=16, pady=(14, 8))
+
+    # Text Box + Scrollbar
+    frame = tk.Frame(modal, bg="#0B0F19")
+    frame.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+
+    txt = tk.Text(
+        frame,
+        wrap="word",
+        bg="#151D2F",
+        fg="#E2E8F0",
+        font=("Segoe UI", 9),
+        bd=0,
+        padx=12,
+        pady=12,
+    )
+    sb = ttk.Scrollbar(frame, orient="vertical", command=txt.yview)
+    txt.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    txt.pack(side="left", fill="both", expand=True)
+
+    txt.tag_configure("hdr", foreground="#38BDF8", font=("Segoe UI", 10, "bold"))
+
+    for i, src in enumerate(sources, start=1):
+        if i > 1:
+            txt.insert("end", "\n" + "─" * 55 + "\n\n")
+        txt.insert(
+            "end", f"Chunk #{i}  •  {src['source']}  •  Page {src['page']}\n", "hdr"
+        )
+        txt.insert("end", src["content"] + "\n")
+
+    txt.configure(state="disabled")
+
+
 # Chat Bubbles function
-def add_bubble(sender: str, text: str, is_user: bool) -> None:
+def add_bubble(
+    sender: str,
+    text: str,
+    is_user: bool,
+    sources: list[dict[str, str]] | None = None,
+) -> None:
     """Creates a separate chat bubble for the user or bot."""
 
     time_now = datetime.now().strftime("%H:%M")
@@ -286,6 +364,35 @@ def add_bubble(sender: str, text: str, is_user: bool) -> None:
         justify="left",
         wraplength=460,
     ).pack(anchor="w")
+
+    if not is_user and sources:
+        footer = tk.Frame(col, bg="#0E1320")
+        footer.pack(anchor="w", pady=(5, 0), padx=4)
+
+        # We retrieve a set of unique page numbers to ensure that the same page does not appear twice.
+        pages = list(dict.fromkeys(s["page"] for s in sources))
+        page_text = ", ".join(f"p.{p}" for p in pages)
+
+        tk.Label(
+            footer,
+            text=f"📄 {sources[0]['source']} ({page_text})",
+            font=("Segoe UI", 8, "bold"),
+            fg="#38BDF8",
+            bg="#0E1320",
+        ).pack(side="left", padx=(0, 10))
+
+        tk.Button(
+            footer,
+            text="View Sources",
+            command=lambda s=sources: open_sources_modal(s),
+            bg="#1E293B",
+            fg="#E2E8F0",
+            font=("Segoe UI", 8),
+            bd=0,
+            padx=8,
+            pady=2,
+            cursor="hand2",
+        ).pack(side="left")
 
     # scrolling
     root.update_idletasks()
