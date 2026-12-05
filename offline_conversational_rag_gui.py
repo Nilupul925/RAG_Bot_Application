@@ -9,9 +9,13 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-# Sets the folder containing the file as the Working Directory (to locate doc.pdf)
+from PIL import Image, ImageDraw, ImageTk
+
+# Sets the folder containing the file as the Working Directory (to locate doc.pdf & RAG module)
 BASE_DIR = Path(__file__).resolve().parent
 os.chdir(BASE_DIR)
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
 # Windows High-DPI Setting
 if sys.platform == "win32":
@@ -42,7 +46,51 @@ def apply_dark_title_bar(window: tk.Tk) -> None:
 
 # Initialize main window
 root = tk.Tk()
-root.title("RAG Chat-Bot")
+
+# The section for loading and resizing images (Pillow)
+IMAGES_DIR = BASE_DIR / "images"
+IMAGES: dict[str, ImageTk.PhotoImage] = (
+    {}
+)  # Prevent the image from being erased from memory
+
+
+def load_image(
+    key: str,
+    filename: str,
+    size: tuple[int, int],
+    make_circle: bool = False,
+) -> ImageTk.PhotoImage | None:
+    """It resizes the image, crops it into a circle if necessary, and stores it in the IMAGES dictionary."""
+
+    path = IMAGES_DIR / filename
+    if not path.exists():
+        return None  # If the image is missing, the app skips it without crashing.
+
+    img = Image.open(path).convert("RGBA").resize(size, Image.Resampling.LANCZOS)
+
+    if make_circle:
+        # Creating a mask that rounds a square shape.
+        mask = Image.new("L", size, 0)
+        draw = ImageDraw.Draw(mask)
+        draw.ellipse((0, 0, size[0], size[1]), fill=255)
+        img.putalpha(mask)
+
+    photo = ImageTk.PhotoImage(img)
+    IMAGES[key] = photo
+    return photo
+
+
+# Load the images
+load_image("logo", "logo.jpg", (36, 36), make_circle=True)
+load_image("bot", "bot.jpg", (34, 34), make_circle=True)
+load_image("user", "user.jpg", (34, 34), make_circle=True)
+load_image("banner", "banner.jpg", (460, 150), make_circle=False)
+
+# Logo icon
+if IMAGES.get("logo"):
+    root.iconphoto(True, IMAGES["logo"])
+
+root.title("Conversational RAG System")
 root.geometry("900x600")
 root.configure(bg="#0B0F19")
 
@@ -54,14 +102,21 @@ sidebar.pack(side="left", fill="y")
 # pack_propagate(False) avoid the changing of sidebar
 sidebar.pack_propagate(False)
 
-sidebar_title_label = tk.Label(
-    sidebar,
-    text="Status-Panel",
+brand_frame = tk.Frame(sidebar, bg="#111726")
+brand_frame.pack(fill="x", padx=15, pady=(20, 10))
+
+if IMAGES.get("logo"):
+    tk.Label(brand_frame, image=IMAGES["logo"], bg="#111726", bd=0).pack(
+        side="left", padx=(0, 10)
+    )
+
+tk.Label(
+    brand_frame,
+    text="RAG-BOT",
     font=("Segoe UI", 13, "bold"),
     fg="#22D3EE",
     bg="#111726",
-)
-sidebar_title_label.pack(pady=(20, 10), padx=15, anchor="w")
+).pack(side="left")
 
 # Status shower (Ready / Thinking...)
 status_label = tk.Label(
@@ -90,7 +145,7 @@ new_session_btn.pack(fill="x", padx=15, pady=(0, 12))
 # The frame that displays the session buttons
 tk.Label(
     sidebar,
-    text="SESSIONS",
+    text="ACTIVE SESSIONS",
     font=("Segoe UI", 8, "bold"),
     fg="#64748B",
     bg="#111726",
@@ -258,8 +313,8 @@ def poll_answer_queue() -> None:
                 status_label.configure(text=f"● Ready ({device})", fg="#10B981")
                 send_btn.configure(state="normal", text="Send", bg="#4F46E5")
                 add_bubble(
-                    "RAG-AI",
-                    f"The RAG model is ready ({device})! Now, ask any question about doc.pdf.",
+                    "RAG-BOT",
+                    "I am an inteligent chatbot. How can i assists you ☺️",
                     is_user=False,
                 )
 
@@ -275,14 +330,14 @@ def poll_answer_queue() -> None:
                 sid, answer, sources = msg[1], msg[2], msg[3]
                 session_records.setdefault(sid, []).append(
                     {
-                        "sender": "RAG-AI",
+                        "sender": "RAG-BOT",
                         "text": answer,
                         "is_user": False,
                         "sources": sources,
                     }
                 )
                 if sid == current_session_id:
-                    add_bubble("RAG-AI", answer, is_user=False, sources=sources)
+                    add_bubble("RAG-BOT", answer, is_user=False, sources=sources)
                 render_session_list()
                 send_btn.configure(state="normal", text="Send", bg="#4F46E5")
                 status_label.configure(text="● Ready", fg="#10B981")
@@ -388,7 +443,25 @@ def add_bubble(
     bubble_bg = "#2D3A8C" if is_user else "#171F32"
     border_col = "#4F46E5" if is_user else "#263554"
 
-    col = tk.Frame(row, bg="#0E1320")
+    group = tk.Frame(row, bg="#0E1320")
+    group.pack(side=align, anchor=anchor)
+
+    # If it's a user, the avatar is on the right; if it's a bot, the avatar is on the left.
+    avatar_key = "user" if is_user else "bot"
+    if IMAGES.get(avatar_key):
+        tk.Label(
+            group,
+            image=IMAGES[avatar_key],
+            bg="#0E1320",
+            bd=0,
+        ).pack(
+            side=align,
+            anchor="n",
+            padx=(10, 0) if is_user else (0, 10),
+            pady=(16, 0),
+        )
+
+    col = tk.Frame(group, bg="#0E1320")
     col.pack(side=align, anchor=anchor)
 
     tk.Label(
@@ -485,6 +558,12 @@ def send_message(_event=None) -> None:
         return  # btn not work with empty input
 
     user_entry.delete(0, "end")  # Clear the input after btn click
+
+    # Remove welcome banner when first msg
+    if len(session_records[current_session_id]) == 0:
+        for child in chat_inner.winfo_children():
+            child.destroy()
+
     session_records[current_session_id].append(
         {"sender": "You", "text": question, "is_user": True, "sources": None}
     )
@@ -530,7 +609,7 @@ def export_chat() -> None:
 
     # Constructing Markdown text
     lines = [
-        f"# RAG Chat-Bot — Session #{current_session_id}",
+        f"# RAG Chat-Bot — Session : {current_session_id}",
         f"_Exported on {datetime.now().strftime('%Y-%m-%d %H:%M')}_",
         "",
     ]
@@ -588,7 +667,7 @@ def render_session_list() -> None:
         # session btn
         btn = tk.Button(
             row,
-            text=f"Session #{sid}  ({msg_count})",
+            text=f"Session : {sid}  ({msg_count})",
             command=lambda s=sid: switch_session(s),
             bg=row_bg,
             fg="#22D3EE" if is_active else "#CBD5E1",
@@ -622,12 +701,40 @@ def render_session_list() -> None:
 
 
 def render_current_session() -> None:
-    """It displays the messages from the currently selected session in the chat box."""
+    """If the messages in the currently selected session are empty, the welcome banner is displayed."""
 
     for child in chat_inner.winfo_children():
         child.destroy()
 
-    for rec in session_records.get(current_session_id, []):
+    records = session_records.get(current_session_id, [])
+    if not records:
+        # If there are no messages, the Welcome Banner is displayed in the center.
+        welcome = tk.Frame(chat_inner, bg="#0E1320")
+        welcome.pack(expand=True, pady=50)
+
+        if IMAGES.get("banner"):
+            tk.Label(welcome, image=IMAGES["banner"], bg="#0E1320", bd=0).pack(
+                pady=(0, 16)
+            )
+
+        tk.Label(
+            welcome,
+            text="Welcome to RAG Chat-Bot",
+            font=("Segoe UI", 16, "bold"),
+            fg="#F1F5F9",
+            bg="#0E1320",
+        ).pack()
+
+        tk.Label(
+            welcome,
+            text="Ask any question about given data source.\nBelow to start the conversation.💬",
+            font=("Segoe UI", 10),
+            fg="#94A3B8",
+            bg="#0E1320",
+        ).pack(pady=(6, 0))
+        return
+
+    for rec in records:
         add_bubble(
             rec["sender"],
             rec["text"],
@@ -727,6 +834,7 @@ task_queue.put(("init",))
 
 # Starting the loop that checks the answer_queue and call the sessions
 root.after(50, poll_answer_queue)
+render_current_session()
 render_session_list()
 
 root.mainloop()
