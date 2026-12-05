@@ -352,6 +352,21 @@ def open_sources_modal(sources: list[dict[str, str]]) -> None:
     txt.configure(state="disabled")
 
 
+# It allow to copy the AI answer
+def copy_to_clipboard(text: str, btn: tk.Button) -> None:
+    """It copies the bot's response to the clipboard and temporarily changes the button's text."""
+
+    root.clipboard_clear()
+    root.clipboard_append(text)
+    root.update()
+
+    # Change copy button
+    btn.configure(text="Copied ✓", fg="#10B981")
+    root.after(
+        1500, lambda: btn.winfo_exists() and btn.configure(text="Copy", fg="#E2E8F0")
+    )
+
+
 # Chat Bubbles function
 def add_bubble(
     sender: str,
@@ -406,26 +421,40 @@ def add_bubble(
         wraplength=460,
     ).pack(anchor="w")
 
-    if not is_user and sources:
+    if not is_user:
         footer = tk.Frame(col, bg="#0E1320")
         footer.pack(anchor="w", pady=(5, 0), padx=4)
 
-        # We retrieve a set of unique page numbers to ensure that the same page does not appear twice.
-        pages = list(dict.fromkeys(s["page"] for s in sources))
-        page_text = ", ".join(f"p.{p}" for p in pages)
+        # 1. If sources are available, the page numbers and the 'View Sources' button are displayed.
+        if sources:
+            pages = list(dict.fromkeys(s["page"] for s in sources))
+            page_text = ", ".join(f"p.{p}" for p in pages)
 
-        tk.Label(
-            footer,
-            text=f"📄 {sources[0]['source']} ({page_text})",
-            font=("Segoe UI", 8, "bold"),
-            fg="#38BDF8",
-            bg="#0E1320",
-        ).pack(side="left", padx=(0, 10))
+            tk.Label(
+                footer,
+                text=f"📄 {sources[0]['source']} ({page_text})",
+                font=("Segoe UI", 8, "bold"),
+                fg="#38BDF8",
+                bg="#0E1320",
+            ).pack(side="left", padx=(0, 10))
 
-        tk.Button(
+            tk.Button(
+                footer,
+                text="View Sources",
+                command=lambda s=sources: open_sources_modal(s),
+                bg="#1E293B",
+                fg="#E2E8F0",
+                font=("Segoe UI", 8),
+                bd=0,
+                padx=8,
+                pady=2,
+                cursor="hand2",
+            ).pack(side="left", padx=(0, 6))
+
+        # 2. A 'Copy' button is displayed for every bot response.
+        copy_btn = tk.Button(
             footer,
-            text="View Sources",
-            command=lambda s=sources: open_sources_modal(s),
+            text="Copy",
             bg="#1E293B",
             fg="#E2E8F0",
             font=("Segoe UI", 8),
@@ -433,7 +462,9 @@ def add_bubble(
             padx=8,
             pady=2,
             cursor="hand2",
-        ).pack(side="left")
+        )
+        copy_btn.configure(command=lambda t=text, b=copy_btn: copy_to_clipboard(t, b))
+        copy_btn.pack(side="left")
 
     # scrolling
     root.update_idletasks()
@@ -541,7 +572,7 @@ user_entry.bind("<Return>", send_message)
 
 
 def render_session_list() -> None:
-    """The Session buttons in the sidebar will be redrawn."""
+    """It redraws the Session buttons and Delete (✕) buttons in the sidebar."""
 
     for child in session_list_frame.winfo_children():
         child.destroy()
@@ -549,13 +580,20 @@ def render_session_list() -> None:
     for sid in session_order:
         is_active = sid == current_session_id
         msg_count = len(session_records.get(sid, []))
+        row_bg = "#1B2742" if is_active else "#111726"
 
+        row = tk.Frame(session_list_frame, bg=row_bg)
+        row.pack(fill="x", pady=2)
+
+        # session btn
         btn = tk.Button(
-            session_list_frame,
+            row,
             text=f"Session #{sid}  ({msg_count})",
             command=lambda s=sid: switch_session(s),
-            bg="#1B2742" if is_active else "#111726",
+            bg=row_bg,
             fg="#22D3EE" if is_active else "#CBD5E1",
+            activebackground="#1B2742",
+            activeforeground="#22D3EE",
             font=("Segoe UI", 9, "bold" if is_active else "normal"),
             anchor="w",
             bd=0,
@@ -563,7 +601,24 @@ def render_session_list() -> None:
             pady=7,
             cursor="hand2",
         )
-        btn.pack(fill="x", pady=2)
+        btn.pack(side="left", fill="x", expand=True)
+
+        # delete btn
+        del_btn = tk.Button(
+            row,
+            text="✕",
+            command=lambda s=sid: delete_session(s),
+            bg=row_bg,
+            fg="#64748B",
+            activebackground="#EF4444",
+            activeforeground="white",
+            font=("Segoe UI", 9, "bold"),
+            bd=0,
+            padx=8,
+            pady=7,
+            cursor="hand2",
+        )
+        del_btn.pack(side="right")
 
 
 def render_current_session() -> None:
@@ -608,6 +663,35 @@ def create_new_session() -> None:
     session_order.append(new_sid)
     session_records[new_sid] = []
     switch_session(new_sid)
+
+
+def delete_session(sid: str) -> None:
+    """Deletes the selected session from the UI and the RAG backend."""
+
+    global current_session_id
+    if send_btn.cget("state") == "disabled" and backend_ready:
+        return
+
+    # If only one session remains, it is cleared rather than deleted.
+    if len(session_order) == 1:
+        clear_chat()
+        return
+
+    # 1. Removing from the UI list and messages
+    if sid in session_order:
+        session_order.remove(sid)
+    session_records.pop(sid, None)
+
+    # 2. Removing it from the memory store in the RAG backend as well
+    if rag_backend is not None and hasattr(rag_backend, "store"):
+        rag_backend.store.pop(sid, None)
+
+    # 3. If the deleted item was the currently open session, it switches to the first remaining one.
+    if current_session_id == sid:
+        current_session_id = session_order[0]
+
+    render_session_list()
+    render_current_session()
 
 
 # Message export btn
