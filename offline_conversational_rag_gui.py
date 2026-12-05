@@ -73,6 +73,32 @@ status_label = tk.Label(
 )
 status_label.pack(pady=(0, 15), padx=15, anchor="w")
 
+# "New Session" Button
+new_session_btn = tk.Button(
+    sidebar,
+    text="New Session",
+    command=lambda: create_new_session(),
+    bg="#4F46E5",
+    fg="white",
+    font=("Segoe UI", 10, "bold"),
+    bd=0,
+    pady=8,
+    cursor="hand2",
+)
+new_session_btn.pack(fill="x", padx=15, pady=(0, 12))
+
+# The frame that displays the session buttons
+tk.Label(
+    sidebar,
+    text="SESSIONS",
+    font=("Segoe UI", 8, "bold"),
+    fg="#64748B",
+    bg="#111726",
+).pack(anchor="w", padx=15, pady=(5, 4))
+
+session_list_frame = tk.Frame(sidebar, bg="#111726")
+session_list_frame.pack(fill="both", expand=True, padx=15)
+
 # Right side belong to main panel
 tk.Frame(root, bg="#243049", width=1).pack(side="left", fill="y")
 main_pane = tk.Frame(root, bg="#0E1320")
@@ -145,7 +171,12 @@ answer_queue: queue.Queue[str] = queue.Queue()  # Worker -> User (received the a
 
 rag_backend = None
 backend_ready = False
-SESSION_ID = "001"
+
+current_session_id = "001"
+session_order = ["001"]
+
+# The place where messages are stored for every session
+session_records: dict[str, list[dict]] = {"001": []}
 
 
 def worker_loop() -> None:
@@ -170,11 +201,11 @@ def worker_loop() -> None:
 
         # 2. When a user asks a question, the RAG chain is invoked.
         elif kind == "query":
-            question = task[1]
+            sid, question = task[1], task[2]
             try:
                 response = rag_backend.conversational_rag_chain.invoke(
                     {"input": question},
-                    config={"configurable": {"session_id": SESSION_ID}},
+                    config={"configurable": {"session_id": sid}},
                 )
                 answer = str(
                     response.get("answer", "An answer could not be found.")
@@ -202,7 +233,7 @@ def worker_loop() -> None:
                     )
 
                 # The list of sources is being sent to the UI along with the answer.
-                answer_queue.put(("query_ok", answer, sources))
+                answer_queue.put(("query_ok", sid, answer, sources))
             except Exception:
                 answer_queue.put(("query_err", traceback.format_exc()))
 
@@ -241,8 +272,18 @@ def poll_answer_queue() -> None:
                 )
 
             elif kind == "query_ok":
-                answer, sources = msg[1], msg[2]
-                add_bubble("RAG-AI", answer, is_user=False, sources=sources)
+                sid, answer, sources = msg[1], msg[2], msg[3]
+                session_records.setdefault(sid, []).append(
+                    {
+                        "sender": "RAG-AI",
+                        "text": answer,
+                        "is_user": False,
+                        "sources": sources,
+                    }
+                )
+                if sid == current_session_id:
+                    add_bubble("RAG-AI", answer, is_user=False, sources=sources)
+                render_session_list()
                 send_btn.configure(state="normal", text="Send", bg="#4F46E5")
                 status_label.configure(text="● Ready", fg="#10B981")
 
@@ -413,25 +454,27 @@ def send_message(_event=None) -> None:
         return  # btn not work with empty input
 
     user_entry.delete(0, "end")  # Clear the input after btn click
+    session_records[current_session_id].append(
+        {"sender": "You", "text": question, "is_user": True, "sources": None}
+    )
     add_bubble("You", question, is_user=True)
+    render_session_list()
 
     # 1. Set the status to "Thinking..." so the user can see it, and disable the Send button.
     send_btn.configure(state="disabled", text="Wait...", bg="#334155")
     status_label.configure(text="● Thinking...", fg="#F59E0B")
-    task_queue.put(("query", question))
+    task_queue.put(("query", current_session_id, question))
 
     # 2. Instead of calling the AI ​​directly, the question is added to the task_queue.
     task_queue.put(question)
 
 
 def clear_chat() -> None:
-    """Deletes every bubble inside `chat_inner` and backend."""
-
-    for child in chat_inner.winfo_children():
-        child.destroy()
-
+    session_records[current_session_id] = []
     if rag_backend is not None:
-        rag_backend.get_session_history(SESSION_ID).clear()
+        rag_backend.get_session_history(current_session_id).clear()
+    render_current_session()
+    render_session_list()
 
 
 # Message send button
@@ -452,6 +495,77 @@ send_btn.pack(side="right")
 # Bind message sending to when Enter press
 user_entry.bind("<Return>", send_message)
 
+
+def render_session_list() -> None:
+    """The Session buttons in the sidebar will be redrawn."""
+
+    for child in session_list_frame.winfo_children():
+        child.destroy()
+
+    for sid in session_order:
+        is_active = sid == current_session_id
+        msg_count = len(session_records.get(sid, []))
+
+        btn = tk.Button(
+            session_list_frame,
+            text=f"Session #{sid}  ({msg_count})",
+            command=lambda s=sid: switch_session(s),
+            bg="#1B2742" if is_active else "#111726",
+            fg="#22D3EE" if is_active else "#CBD5E1",
+            font=("Segoe UI", 9, "bold" if is_active else "normal"),
+            anchor="w",
+            bd=0,
+            padx=10,
+            pady=7,
+            cursor="hand2",
+        )
+        btn.pack(fill="x", pady=2)
+
+
+def render_current_session() -> None:
+    """It displays the messages from the currently selected session in the chat box."""
+
+    for child in chat_inner.winfo_children():
+        child.destroy()
+
+    for rec in session_records.get(current_session_id, []):
+        add_bubble(
+            rec["sender"],
+            rec["text"],
+            is_user=rec["is_user"],
+            sources=rec.get("sources"),
+        )
+
+
+def switch_session(sid: str) -> None:
+    """
+    Switching to another session.
+    It doesn't let you switch while you are in the middle of formulating an answer.
+    """
+
+    global current_session_id
+    if send_btn.cget("state") == "disabled" and backend_ready:
+        return
+
+    current_session_id = sid
+    if rag_backend is not None:
+        rag_backend.get_session_history(sid)
+    render_session_list()
+    render_current_session()
+
+
+def create_new_session() -> None:
+    """Creating a new session number (002, 003...) and switching to it."""
+
+    idx = 1
+    while f"{idx:03d}" in session_order:
+        idx += 1
+    new_sid = f"{idx:03d}"
+    session_order.append(new_sid)
+    session_records[new_sid] = []
+    switch_session(new_sid)
+
+
 # Clear btn in sidebar
 clear_btn = tk.Button(
     sidebar,
@@ -469,7 +583,8 @@ clear_btn.pack(fill="x", padx=15, pady=10)
 # As soon as the app starts, it instructs the worker thread to load the RAG.
 task_queue.put(("init",))
 
-# Starting the loop that checks the answer_queue
+# Starting the loop that checks the answer_queue and call the sessions
 root.after(50, poll_answer_queue)
+render_session_list()
 
 root.mainloop()
