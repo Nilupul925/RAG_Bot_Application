@@ -104,6 +104,14 @@ def add_message(sender: str, text: str, tag: str) -> None:
     chat_box.see("end")
 
 
+def clear_chat() -> None:
+    """clearing everything in the chat box."""
+
+    chat_box.configure(state="normal")
+    chat_box.delete("1.0", "end")
+    chat_box.configure(state="disabled")
+
+
 # Message send button
 send_btn = tk.Button(
     input_frame,
@@ -118,6 +126,22 @@ send_btn = tk.Button(
     cursor="hand2",
 )
 send_btn.pack(side="right")
+# Bind message sending to when Enter press
+user_entry.bind("<Return>", send_message)
+
+# Clear btn in sidebar
+clear_btn = tk.Button(
+    sidebar,
+    text="Clear Chat",
+    command=clear_chat,
+    bg="#1E293B",
+    fg="#F1F5F9",
+    font=("Segoe UI", 10),
+    bd=0,
+    pady=8,
+    cursor="hand2",
+)
+clear_btn.pack(fill="x", padx=15, pady=10)
 
 add_message("Bot", "Welcome message!", "bot_tag")
 
