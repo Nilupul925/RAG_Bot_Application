@@ -3,3 +3,4 @@ __pycache__
 README.MD
 assets
 requirements.txt
+chroma_db

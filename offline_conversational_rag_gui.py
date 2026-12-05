@@ -1,11 +1,17 @@
 import ctypes
+import os
 import queue
 import sys
 import threading
-import time
 import tkinter as tk
+import traceback
 from datetime import datetime
+from pathlib import Path
 from tkinter import ttk
+
+# Sets the folder containing the file as the Working Directory (to locate doc.pdf)
+BASE_DIR = Path(__file__).resolve().parent
+os.chdir(BASE_DIR)
 
 # Windows High-DPI Setting
 if sys.platform == "win32":
@@ -50,7 +56,7 @@ sidebar.pack_propagate(False)
 
 sidebar_title_label = tk.Label(
     sidebar,
-    text="Sub Panel",
+    text="Status-Panel",
     font=("Segoe UI", 13, "bold"),
     fg="#22D3EE",
     bg="#111726",
@@ -60,7 +66,7 @@ sidebar_title_label.pack(pady=(20, 10), padx=15, anchor="w")
 # Status shower (Ready / Thinking...)
 status_label = tk.Label(
     sidebar,
-    text="● Ready",
+    text="● Loading RAG Model...",
     font=("Segoe UI", 9, "bold"),
     fg="#10B981",
     bg="#111726",
@@ -137,21 +143,45 @@ user_entry.bind("<FocusOut>", lambda _e: input_border.configure(bg="#2E3D5C"))
 task_queue: queue.Queue[str] = queue.Queue()  # User -> Worker (send the question)
 answer_queue: queue.Queue[str] = queue.Queue()  # Worker -> User (received the answer)
 
+rag_backend = None
+backend_ready = False
+SESSION_ID = "001"
+
 
 def worker_loop() -> None:
     """An AI Worker that runs continuously on a separate background thread."""
 
+    global rag_backend
     while True:
         # waits until a new task arrives in the task_queue.
-        question = task_queue.get()
+        task = task_queue.get()
+        kind = task[0]
 
-        # response = rag_chain.invoke({"input": question})
-        time.sleep(3)
+        # 1. As soon as the app starts, it imports the RAG script.
+        if kind == "init":
+            try:
+                import offline_conversational_rag_application as backend
 
-        answer = f"(Background Thread answer) : '{question}'"
+                rag_backend = backend
+                device = getattr(backend, "DEVICE", "CPU").upper()
+                answer_queue.put(("init_ok", device))
+            except Exception:
+                answer_queue.put(("init_err", traceback.format_exc()))
 
-        # The generated response is added to the `ui_queue` (the `chat_box` itself is not modified directly!).
-        answer_queue.put(answer)
+        # 2. When a user asks a question, the RAG chain is invoked.
+        elif kind == "query":
+            question = task[1]
+            try:
+                response = rag_backend.conversational_rag_chain.invoke(
+                    {"input": question},
+                    config={"configurable": {"session_id": SESSION_ID}},
+                )
+                answer = str(
+                    response.get("answer", "An answer could not be found.")
+                ).strip()
+                answer_queue.put(("query_ok", answer))
+            except Exception:
+                answer_queue.put(("query_err", traceback.format_exc()))
 
 
 # Starting the background thread (since `daemon=True`, the thread also closes when the window is closed)
@@ -162,15 +192,45 @@ worker_thread.start()
 def poll_answer_queue() -> None:
     """It checks the `answer_queue` every 50ms to see if a response has arrived."""
 
+    global backend_ready
     try:
         while True:
-            # If there is an answer, it retrieves it; otherwise, a `queue.Empty` error occurs.
-            answer = answer_queue.get_nowait()
+            msg = answer_queue.get_nowait()
+            kind = msg[0]
 
-            # The answer is displayed in the chat box, and the 'Send' button is re-enabled.
-            add_bubble("RAG AI", answer, is_user=False)
-            send_btn.configure(state="normal", text="Send", bg="#4F46E5")
-            status_label.configure(text="● Ready", fg="#10B981")
+            if kind == "init_ok":
+                device = msg[1]
+                backend_ready = True
+                status_label.configure(text=f"● Ready ({device})", fg="#10B981")
+                send_btn.configure(state="normal", text="Send", bg="#4F46E5")
+                add_bubble(
+                    "RAG-AI",
+                    f"The RAG model is ready ({device})! Now, ask any question about doc.pdf.",
+                    is_user=False,
+                )
+
+            elif kind == "init_err":
+                status_label.configure(text="● Load Failed", fg="#EF4444")
+                add_bubble(
+                    "System Error",
+                    f"The RAG backend failed to load :\n{msg[1][-400:]}",
+                    is_user=False,
+                )
+
+            elif kind == "query_ok":
+                answer = msg[1]
+                add_bubble("RAG-AI", answer, is_user=False)
+                send_btn.configure(state="normal", text="Send", bg="#4F46E5")
+                status_label.configure(text="● Ready", fg="#10B981")
+
+            elif kind == "query_err":
+                add_bubble(
+                    "System Error",
+                    f"An error occurred while generating the response:\n{msg[1][-300:]}",
+                    is_user=False,
+                )
+                send_btn.configure(state="normal", text="Send", bg="#4F46E5")
+                status_label.configure(text="● Error", fg="#EF4444")
     except queue.Empty:
         pass  # If there is a `queue.Empty` error occurs, pass it.
 
@@ -237,7 +297,7 @@ def send_message(_event=None) -> None:
     """work when click the send_btn"""
 
     # If an answer is already being prepared, it will not be allowed to send another one.
-    if send_btn.cget("state") == "disabled":
+    if not backend_ready or send_btn.cget("state") == "disabled":
         return
 
     question = user_entry.get().strip()
@@ -251,29 +311,34 @@ def send_message(_event=None) -> None:
     # 1. Set the status to "Thinking..." so the user can see it, and disable the Send button.
     send_btn.configure(state="disabled", text="Wait...", bg="#334155")
     status_label.configure(text="● Thinking...", fg="#F59E0B")
+    task_queue.put(("query", question))
 
     # 2. Instead of calling the AI ​​directly, the question is added to the task_queue.
     task_queue.put(question)
 
 
 def clear_chat() -> None:
-    """Deletes every bubble inside `chat_inner`."""
+    """Deletes every bubble inside `chat_inner` and backend."""
 
     for child in chat_inner.winfo_children():
         child.destroy()
+
+    if rag_backend is not None:
+        rag_backend.get_session_history(SESSION_ID).clear()
 
 
 # Message send button
 send_btn = tk.Button(
     input_outer,
-    text="Send",
+    text="Loading...",
     command=send_message,
-    bg="#4F46E5",
+    bg="#334155",
     fg="white",
     font=("Segoe UI", 10, "bold"),
     bd=0,
     padx=20,
     pady=8,
+    state="disabled",
     cursor="hand2",
 )
 send_btn.pack(side="right")
@@ -294,11 +359,8 @@ clear_btn = tk.Button(
 )
 clear_btn.pack(fill="x", padx=15, pady=10)
 
-add_bubble(
-    "RAG AI",
-    "Welcome Message!",
-    is_user=False,
-)
+# As soon as the app starts, it instructs the worker thread to load the RAG.
+task_queue.put(("init",))
 
 # Starting the loop that checks the answer_queue
 root.after(50, poll_answer_queue)
