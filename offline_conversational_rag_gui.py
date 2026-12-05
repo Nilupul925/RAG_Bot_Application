@@ -7,7 +7,7 @@ import tkinter as tk
 import traceback
 from datetime import datetime
 from pathlib import Path
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 # Sets the folder containing the file as the Working Directory (to locate doc.pdf)
 BASE_DIR = Path(__file__).resolve().parent
@@ -477,6 +477,50 @@ def clear_chat() -> None:
     render_session_list()
 
 
+# Message Export function
+def export_chat() -> None:
+    """It will save the messages from the current session as an .md file."""
+
+    records = session_records.get(current_session_id, [])
+    if not records:
+        status_label.configure(text="● Nothing to export", fg="#F59E0B")
+        return
+
+    # Opens the Windows dialog to select the save location.
+    file_path = filedialog.asksaveasfilename(
+        parent=root,
+        title="Export Conversation",
+        defaultextension=".md",
+        initialfile=f"rag_session_{current_session_id}.md",
+        filetypes=[("Markdown Files", "*.md"), ("Text Files", "*.txt")],
+    )
+    if not file_path:
+        return
+
+    # Constructing Markdown text
+    lines = [
+        f"# RAG Chat-Bot — Session #{current_session_id}",
+        f"_Exported on {datetime.now().strftime('%Y-%m-%d %H:%M')}_",
+        "",
+    ]
+
+    for rec in records:
+        lines.append(f"### {rec['sender']}")
+        lines.append(rec["text"])
+
+        # If there are sources (with page numbers), I will add those below as well.
+        sources = rec.get("sources")
+        if sources:
+            pages = ", ".join(dict.fromkeys(f"p.{s['page']}" for s in sources))
+            lines.append(f"\n> Sources: {sources[0]['source']} ({pages})")
+
+        lines.append("")
+
+    # Save using UTF-8
+    Path(file_path).write_text("\n".join(lines), encoding="utf-8")
+    status_label.configure(text="● Exported Complete", fg="#22D3EE")
+
+
 # Message send button
 send_btn = tk.Button(
     input_outer,
@@ -565,6 +609,20 @@ def create_new_session() -> None:
     session_records[new_sid] = []
     switch_session(new_sid)
 
+
+# Message export btn
+export_btn = tk.Button(
+    sidebar,
+    text="Export",
+    command=export_chat,
+    bg="#1E293B",
+    fg="#22D3EE",
+    font=("Segoe UI", 10),
+    bd=0,
+    pady=8,
+    cursor="hand2",
+)
+export_btn.pack(fill="x", padx=15, pady=(10, 4))
 
 # Clear btn in sidebar
 clear_btn = tk.Button(
