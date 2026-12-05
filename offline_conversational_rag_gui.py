@@ -1,4 +1,5 @@
 import tkinter as tk
+from datetime import datetime
 
 # Initialize main window
 root = tk.Tk()
@@ -73,6 +74,35 @@ user_entry.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 10))
 def send_message(_event=None) -> None:
     """work when click the send_btn"""
 
+    question = user_entry.get().strip()
+
+    if not question:
+        return  # btn not work with empty input
+
+    user_entry.delete(0, "end")  # Clear the input after btn click
+
+    # 1. Testing user reply
+    add_message("You", question, "user_tag")
+
+    # 2. Testing dummy reply
+    dummy_reply = f"Dummy Reply. You ask: '{question}'"
+    add_message("Bot", dummy_reply, "bot_tag")
+
+
+def add_message(sender: str, text: str, tag: str) -> None:
+    """The function that adds a new message to the chat box."""
+
+    time_now = datetime.now().strftime("%H:%M")
+
+    # Set it to 'normal' before writing, and set it back to 'disabled' once finished writing.
+    chat_box.configure(state="normal")
+    chat_box.insert("end", f"{sender} ({time_now}):\n", tag)
+    chat_box.insert("end", f"{text}\n\n")
+    chat_box.configure(state="disabled")
+
+    # scrolling all the way to the bottom to see the latest message.
+    chat_box.see("end")
+
 
 # Message send button
 send_btn = tk.Button(
@@ -88,5 +118,7 @@ send_btn = tk.Button(
     cursor="hand2",
 )
 send_btn.pack(side="right")
+
+add_message("Bot", "Welcome message!", "bot_tag")
 
 root.mainloop()
