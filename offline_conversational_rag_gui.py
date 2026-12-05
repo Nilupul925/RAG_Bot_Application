@@ -25,4 +25,29 @@ sidebar_title_label.pack(pady=(20, 10), padx=15, anchor="w")
 main_pane = tk.Frame(root, bg="#0E1320")
 main_pane.pack(side="left", fill="both", expand=True)
 
+# Chat Box and Message sending part
+# Chat Display Area
+chat_frame = tk.Frame(main_pane, bg="#0E1320")
+chat_frame.pack(fill="both", expand=True, padx=15, pady=(15, 10))
+
+# Add an Scrollbar
+scrollbar = tk.Scrollbar(chat_frame)
+scrollbar.pack(side="right", fill="y")
+
+# Text widget and disable user typing state
+chat_box = tk.Text(
+    chat_frame,
+    bg="#151D2F",
+    fg="#E2E8F0",
+    font=("Segoe UI", 10),
+    wrap="word",  # wrap the words
+    bd=0,
+    padx=12,
+    pady=12,
+    state="disabled",
+    yscrollcommand=scrollbar.set,
+)
+chat_box.pack(side="left", fill="both", expand=True)
+scrollbar.config(command=chat_box.yview)
+
 root.mainloop()
