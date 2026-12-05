@@ -68,4 +68,25 @@ user_entry = tk.Entry(
 )
 user_entry.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 10))
 
+
+# Button handlings
+def send_message(_event=None) -> None:
+    """work when click the send_btn"""
+
+
+# Message send button
+send_btn = tk.Button(
+    input_frame,
+    text="Send",
+    command=send_message,
+    bg="#4F46E5",
+    fg="white",
+    font=("Segoe UI", 10, "bold"),
+    bd=0,
+    padx=18,
+    pady=6,
+    cursor="hand2",
+)
+send_btn.pack(side="right")
+
 root.mainloop()
