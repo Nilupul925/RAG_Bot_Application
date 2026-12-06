@@ -262,8 +262,8 @@ P3_Conversational_RAG/
 
 ### 1. Clone the repository
 ```bash
-git clone <your-repo-url>
-cd P3_Conversational_RAG
+git clone <repo-url>
+cd Conversational_RAG_Application
 ```
 
 ### 2. Create and activate a virtual environment
