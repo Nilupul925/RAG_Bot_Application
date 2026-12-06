@@ -1,0 +1,23 @@
+# Core Deep Learning & Local Hugging Face Inference
+# For NVIDIA GPU (CUDA) acceleration, install PyTorch from the official CUDA index first:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu132
+torch>=2.2.0
+transformers>=4.45.0
+sentence-transformers>=3.0.0
+huggingface-hub>=0.25.0
+
+# LangChain RAG & Conversational Pipeline
+langchain>=1.0.0
+langchain-core>=1.0.0
+langchain-classic>=1.0.0
+langchain-community>=0.4.0
+langchain-huggingface>=1.0.0
+langchain-chroma>=1.0.0
+langchain-text-splitters>=1.0.0
+
+# Vector Store & PDF Document Loader
+chromadb>=1.0.0
+pypdf>=5.0.0
+
+# Desktop GUI Image Processing (Tkinter is bundled with Python's standard library)
+pillow>=10.0.0

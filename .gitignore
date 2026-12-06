@@ -1,8 +1,4 @@
 .venv
 __pycache__
-README.MD
-assets
-requirements.txt
 chroma_db
-advance_gui.py
 .vscode
